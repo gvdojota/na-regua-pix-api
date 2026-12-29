@@ -7,7 +7,10 @@ function initFirebaseAdmin() {
     return getApps()[0];
   }
 
-  const rawServiceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  const rawServiceAccount =
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+
   if (rawServiceAccount) {
     const parsed = JSON.parse(rawServiceAccount);
     if (parsed.private_key && typeof parsed.private_key === 'string') {
@@ -34,7 +37,7 @@ export default async function handler(req, res) {
   aplicarCors(res);
 
   if (req.method === 'OPTIONS') {
-    return res.status(204).end();
+    return res.status(200).end();
   }
 
   if (req.method !== 'POST') {
