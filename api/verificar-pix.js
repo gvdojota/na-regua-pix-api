@@ -16,7 +16,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ erro: 'Informe o ID do pagamento.' });
   }
 
-  const accessToken = process.env.MP_ACCESS_TOKEN;
+  const accessToken = process.env.MERCADOPAGO_ACCESS_TOKEN || process.env.MP_ACCESS_TOKEN;
   if (!accessToken) {
     return res.status(500).json({ erro: 'MP_ACCESS_TOKEN não configurado na Vercel.' });
   }
