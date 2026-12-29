@@ -1,7 +1,11 @@
-import admin from 'firebase-admin';
+import { initializeApp, getApps, cert, applicationDefault } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 function initFirebaseAdmin() {
-  if (admin.apps.length) return admin.app();
+  if (getApps().length > 0) {
+    return getApps()[0];
+  }
 
   const rawServiceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   if (rawServiceAccount) {
@@ -9,13 +13,13 @@ function initFirebaseAdmin() {
     if (parsed.private_key && typeof parsed.private_key === 'string') {
       parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
     }
-    return admin.initializeApp({
-      credential: admin.credential.cert(parsed)
+    return initializeApp({
+      credential: cert(parsed)
     });
   }
 
-  return admin.initializeApp({
-    credential: admin.credential.applicationDefault()
+  return initializeApp({
+    credential: applicationDefault()
   });
 }
 
@@ -64,13 +68,13 @@ export default async function handler(req, res) {
 
     initFirebaseAdmin();
 
-    const userRecord = await admin.auth().createUser({
+    const userRecord = await getAuth().createUser({
       email: emailLimpo,
       password: senhaLimpa,
       displayName: nomeLimpo || emailLimpo
     });
 
-    const db = admin.firestore();
+    const db = getFirestore();
     await db
       .collection('usuarios')
       .doc(userRecord.uid)
@@ -82,7 +86,7 @@ export default async function handler(req, res) {
           perfil: 'barbeiro',
           barbeiroId: barbeiroIdLimpo,
           cpf: cpfLimpo,
-          criadoEm: admin.firestore.FieldValue.serverTimestamp()
+          criadoEm: FieldValue.serverTimestamp()
         },
         { merge: true }
       );
