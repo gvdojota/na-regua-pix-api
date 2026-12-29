@@ -61,24 +61,27 @@ export default async function handler(req, res) {
 
     let uidAlvo = uid ? String(uid).trim() : null;
 
-    // Se o front-end não mandar o UID, busca pelo e-mail no Auth
     if (!uidAlvo && email) {
       try {
         const userRecord = await auth.getUserByEmail(String(email).trim().toLowerCase());
         uidAlvo = userRecord.uid;
       } catch (e) {
         if (e.code === 'auth/user-not-found') {
-          return res.status(200).json({ sucesso: true, aviso: 'Usuário já não existia no Auth.' });
+          return res.status(200).json({
+            sucesso: true,
+            aviso: 'Usuário já não existia no Firebase Authentication.'
+          });
         }
         throw e;
       }
     }
 
     if (!uidAlvo) {
-      return res.status(400).json({ erro: 'Informe o uid ou email do usuário para excluir.' });
+      return res.status(400).json({
+        erro: 'Informe o uid ou email do usuário para excluir.'
+      });
     }
 
-    // 1. Apaga do Firebase Authentication
     try {
       await auth.deleteUser(uidAlvo);
     } catch (e) {
@@ -87,7 +90,6 @@ export default async function handler(req, res) {
       }
     }
 
-    // 2. Apaga o documento correspondente no Firestore (coleção usuarios)
     await db.collection('usuarios').doc(uidAlvo).delete();
 
     return res.status(200).json({
