@@ -1,62 +1,103 @@
-import admin from 'firebase-admin';
+import { initializeApp, getApps, cert, applicationDefault } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
 
-const ADMIN_UID = 'YldgJhWvSHQKdS9UY5RPGP5DE1l1';
+function initFirebaseAdmin() {
+  if (getApps().length > 0) {
+    return getApps()[0];
+  }
 
-function initAdmin() {
-  if (admin.apps.length) return;
-  const raw = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-  if (!raw) throw new Error('FIREBASE_SERVICE_ACCOUNT_KEY não está definida na Vercel');
-  const serviceAccount = JSON.parse(raw);
-  admin.initializeApp({
-    credential: admin.credential.cert(serviceAccount)
+  const rawServiceAccount =
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+
+  if (rawServiceAccount) {
+    const parsed = JSON.parse(rawServiceAccount);
+    if (parsed.private_key && typeof parsed.private_key === 'string') {
+      parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
+    }
+    return initializeApp({
+      credential: cert(parsed)
+    });
+  }
+
+  return initializeApp({
+    credential: applicationDefault()
   });
 }
 
-export default async function handler(req, res) {
+function aplicarCors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Max-Age', '86400');
+}
 
-  if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+export default async function handler(req, res) {
+  aplicarCors(res);
+
+  if (req.method === 'OPTIONS') {
+    return res.status(200).end();
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ erro: 'Método não permitido.' });
+  }
 
   try {
-    initAdmin();
-
-    const authHeader = req.headers.authorization || '';
-    if (!authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Token de autenticação ausente' });
+    let body = req.body || {};
+    if (typeof body === 'string') {
+      try {
+        body = JSON.parse(body);
+      } catch (_) {
+        return res.status(400).json({ erro: 'JSON inválido no corpo da requisição.' });
+      }
     }
 
-    const idToken = authHeader.slice(7).trim();
-    const decoded = await admin.auth().verifyIdToken(idToken);
+    const { uid, email } = body;
+    initFirebaseAdmin();
+    const auth = getAuth();
+    const db = getFirestore();
 
-    if (decoded.uid !== ADMIN_UID) {
-      return res.status(403).json({ error: 'Apenas o Admin pode excluir contas' });
+    let uidAlvo = uid ? String(uid).trim() : null;
+
+    // Se o front-end não mandar o UID, busca pelo e-mail no Auth
+    if (!uidAlvo && email) {
+      try {
+        const userRecord = await auth.getUserByEmail(String(email).trim().toLowerCase());
+        uidAlvo = userRecord.uid;
+      } catch (e) {
+        if (e.code === 'auth/user-not-found') {
+          return res.status(200).json({ sucesso: true, aviso: 'Usuário já não existia no Auth.' });
+        }
+        throw e;
+      }
     }
 
-    const { uid, email } = req.body || {};
-    if (!uid && !email) {
-      return res.status(400).json({ error: 'Informe uid ou email' });
+    if (!uidAlvo) {
+      return res.status(400).json({ erro: 'Informe o uid ou email do usuário para excluir.' });
     }
 
-    let targetUid = uid;
-    if (!targetUid && email) {
-      const user = await admin.auth().getUserByEmail(String(email).trim().toLowerCase());
-      targetUid = user.uid;
+    // 1. Apaga do Firebase Authentication
+    try {
+      await auth.deleteUser(uidAlvo);
+    } catch (e) {
+      if (e.code !== 'auth/user-not-found') {
+        throw e;
+      }
     }
 
-    if (targetUid === ADMIN_UID) {
-      return res.status(400).json({ error: 'Não é permitido excluir a conta Admin' });
-    }
+    // 2. Apaga o documento correspondente no Firestore (coleção usuarios)
+    await db.collection('usuarios').doc(uidAlvo).delete();
 
-    await admin.auth().deleteUser(targetUid);
-    return res.status(200).json({ ok: true, uid: targetUid });
+    return res.status(200).json({
+      sucesso: true,
+      uid: uidAlvo
+    });
   } catch (err) {
-    if (err.code === 'auth/user-not-found') {
-      return res.status(200).json({ ok: true, aviso: 'Usuário já não existia no Auth' });
-    }
-    console.error('Erro ao excluir usuário:', err);
-    return res.status(500).json({ error: err.message });
+    console.error('Erro em /api/excluir-usuario:', err);
+    return res.status(500).json({
+      erro: err?.message || 'Erro interno ao excluir usuário.'
+    });
   }
 }
